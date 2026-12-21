@@ -11,6 +11,6 @@ const schema=extract('drizzle/0000_projects.sql').toString()+'\n'+extract('drizz
 const cleanSchema=schema.replace(/-- Preserve existing workspace ownership[^\n]*\nINSERT OR IGNORE INTO saas_accounts[\s\S]*?LIMIT 1;/,'');
 writeFileSync(fn+'/schema.mjs','export default '+JSON.stringify(cleanSchema)+';\n');
 copyFileSync('vercel-handler.mjs',fn+'/serve.mjs');
-writeFileSync(fn+'/.vc-config.json',JSON.stringify({runtime:'nodejs22.x',handler:'serve.mjs',launcherType:'Nodejs',shouldAddHelpers:false,maxDuration:60}));
+writeFileSync(fn+'/.vc-config.json',JSON.stringify({runtime:'nodejs22.x',handler:'serve.mjs',launcherType:'Nodejs',shouldAddHelpers:false,maxDuration:300}));
 writeFileSync(dir+'/config.json',JSON.stringify({version:3,routes:[{src:'^/(.*)$',dest:'/bot?__bot_path=$1'}]}));
 console.log('Created Vercel Build Output API v3 with server-side Firebase authentication and persistent D1 setup.');

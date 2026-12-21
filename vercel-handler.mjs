@@ -1,21 +1,23 @@
 import worker from './worker.mjs';
 import schema from './schema.mjs';
 import { Readable } from 'node:stream';
-const requirements=['CF_ACCOUNT_ID','CF_D1_DATABASE_ID','CF_D1_TOKEN','FIREBASE_API_KEY','SAAS_ADMIN_EMAIL','VAULT_KEY'];
+const requirements=['FIREBASE_API_KEY','SAAS_ADMIN_EMAIL','VAULT_KEY'];
 const json=(obj,status=200)=>new Response(JSON.stringify(obj),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});
 function missingConfig(env){
- const missing=requirements.filter(k=>!String(env[k]||'').trim());
+ const gateway=Boolean(env.D1_GATEWAY_URL||env.D1_GATEWAY_TOKEN);
+ const missing=[...requirements,...(gateway?['D1_GATEWAY_URL','D1_GATEWAY_TOKEN']:['CF_ACCOUNT_ID','CF_D1_DATABASE_ID','CF_D1_TOKEN'])].filter(k=>!String(env[k]||'').trim());
+ if(gateway&&env.D1_GATEWAY_URL&&!/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev\/query$/i.test(env.D1_GATEWAY_URL))missing.push('D1_GATEWAY_URL (invalid)');
  if(env.CF_ACCOUNT_ID&&!/^[a-f0-9]{32}$/i.test(env.CF_ACCOUNT_ID))missing.push('CF_ACCOUNT_ID (invalid)');
  if(env.CF_D1_DATABASE_ID&&!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(env.CF_D1_DATABASE_ID))missing.push('CF_D1_DATABASE_ID (invalid)');
  if(env.VAULT_KEY&&Buffer.from(env.VAULT_KEY,'base64').length!==32)missing.push('VAULT_KEY (invalid)');
  return missing;
 }
 export function makeD1(env,fetcher=fetch){
- const endpoint='https://api.cloudflare.com/client/v4/accounts/'+env.CF_ACCOUNT_ID+'/d1/database/'+env.CF_D1_DATABASE_ID+'/query';
+ const endpoint=env.D1_GATEWAY_URL||('https://api.cloudflare.com/client/v4/accounts/'+env.CF_ACCOUNT_ID+'/d1/database/'+env.CF_D1_DATABASE_ID+'/query');
  async function query(body){
   let response,data;
   try{
-   response=await fetcher(endpoint,{method:'POST',headers:{Authorization:'Bearer '+env.CF_D1_TOKEN,'content-type':'application/json'},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(20000)});
+   response=await fetcher(endpoint,{method:'POST',headers:{Authorization:'Bearer '+(env.D1_GATEWAY_TOKEN||env.CF_D1_TOKEN),'content-type':'application/json'},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(20000)});
    data=await response.json();
   }catch{throw new Error('Persistent database request failed.');}
   if(!response.ok||!data.success||!Array.isArray(data.result)||data.result.some(x=>!x.success))throw new Error('Persistent database query failed. Review D1 connection and permissions.');
@@ -23,7 +25,7 @@ export function makeD1(env,fetcher=fetch){
  }
  class Statement{
   constructor(sql,params=[]){this.sql=sql;this.params=params;}
-  bind(...params){return new Statement(this.sql,params.map(p=>p===null?null:String(p)));}
+  bind(...params){return new Statement(this.sql,params.map(p=>p===undefined?null:p));}
   payload(){return {sql:this.sql,params:this.params};}
   async all(){return (await query(this.payload()))[0];}
   async first(column){const r=(await this.all()).results?.[0]??null;return column&&r?r[column]:r;}
